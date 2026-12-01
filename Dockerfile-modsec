@@ -1,0 +1,33 @@
+FROM debian:bookworm
+
+RUN apt update && apt install -y \
+    curl build-essential libpcre3 libpcre3-dev libssl-dev zlib1g-dev \
+    git cmake automake autoconf libtool pkg-config
+
+WORKDIR /usr/local/src
+
+
+RUN git clone --depth 1 -b v3.0.9 https://github.com/SpiderLabs/ModSecurity.git && \
+    cd ModSecurity && \
+    git submodule update --init --recursive && \
+    ./build.sh && ./configure && make -j$(nproc) && make install
+
+
+RUN git clone --depth 1 https://github.com/SpiderLabs/ModSecurity-nginx.git
+
+RUN curl -O https://nginx.org/download/nginx-1.22.1.tar.gz && \
+    tar -xzf nginx-1.22.1.tar.gz && \
+    cd nginx-1.22.1 && \
+    ./configure --add-module=/usr/local/src/ModSecurity-nginx && \
+    make -j$(nproc) && make install
+
+RUN mkdir -p /etc/nginx/modsec && \
+    cp /usr/local/src/ModSecurity/unicode.mapping /etc/nginx/modsec/ && \
+    git clone --depth 1 https://github.com/coreruleset/coreruleset.git /etc/nginx/modsec/crs && \
+    cp /etc/nginx/modsec/crs/crs-setup.conf.example /etc/nginx/modsec/crs-setup.conf && \
+    cp -r /etc/nginx/modsec/crs/rules /etc/nginx/modsec/rules
+
+COPY modsecurity.conf /etc/nginx/modsec/modsecurity.conf
+COPY nginx.conf /usr/local/nginx/conf/nginx.conf
+
+CMD ["/usr/local/nginx/sbin/nginx", "-g", "daemon off;"]
